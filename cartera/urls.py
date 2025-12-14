@@ -10,6 +10,18 @@ from .views import (
 app_name = 'cartera'
 
 from .views.alumnos_retirados_list import AlumnosRetiradosListView
+from rest_framework.routers import DefaultRouter
+from .api_views import (
+    DeudaViewSet, CuotaViewSet, AcuerdoPagoViewSet, 
+    EgresoViewSet, MetaRecaudoViewSet
+)
+
+router = DefaultRouter()
+router.register(r'api/deudas', DeudaViewSet, basename='api_deuda')
+router.register(r'api/cuotas', CuotaViewSet, basename='api_cuota')
+router.register(r'api/acuerdos-pago', AcuerdoPagoViewSet, basename='api_acuerdo_pago')
+router.register(r'api/egresos', EgresoViewSet, basename='api_egreso')
+router.register(r'api/metas-recaudo', MetaRecaudoViewSet, basename='api_meta_recaudo')
 
 urlpatterns = [
     # path('abonos-hechos/', AbonosHechosListView.as_view(), name='abonos_hechos'),
@@ -37,4 +49,4 @@ urlpatterns = [
     path('cuota/<int:cuota_pk>/acuerdo/crear/', AcuerdoPagoCreateView.as_view(), name='acuerdo_pago_create'),
     path('acuerdo/<int:pk>/editar/', AcuerdoPagoUpdateView.as_view(), name='acuerdo_pago_update'),
     path('retirados/pdf/', generar_pdf_retirados_view, name='generar_pdf_retirados'),
-]
+] + router.urls

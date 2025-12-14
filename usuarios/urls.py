@@ -5,6 +5,15 @@ from .views import (
     GenerarCertificadoTrabajoView, cambiar_contraseña
 )
 from .views.certificado_trabajo_form import CertificadoTrabajoFormView
+from .api_views import UsuarioViewSet
+from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+)
+
+router = DefaultRouter()
+router.register(r'api/usuarios', UsuarioViewSet, basename='api_usuario')
 
 
 urlpatterns = [
@@ -44,4 +53,6 @@ urlpatterns = [
         GenerarCertificadoTrabajoView.as_view(),
         name='generar_certificado_trabajo'
     ),
-]
+    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+] + router.urls

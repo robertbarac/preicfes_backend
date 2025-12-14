@@ -6,6 +6,20 @@ from .views import (
     RegistroAsistenciaNotaView, registrar_o_editar_inasistencia
 )
 from . import views
+from rest_framework.routers import DefaultRouter
+from .api_views import (
+    AlumnoViewSet, GrupoViewSet, ClaseViewSet, MateriaViewSet,
+    AsistenciaViewSet, NotaViewSet, InasistenciaViewSet
+)
+
+router = DefaultRouter()
+router.register(r'api/alumnos', AlumnoViewSet, basename='api_alumno')
+router.register(r'api/grupos', GrupoViewSet, basename='api_grupo')
+router.register(r'api/clases', ClaseViewSet, basename='api_clase')
+router.register(r'api/materias', MateriaViewSet, basename='api_materia')
+router.register(r'api/asistencias', AsistenciaViewSet, basename='api_asistencia')
+router.register(r'api/notas', NotaViewSet, basename='api_nota')
+router.register(r'api/inasistencias', InasistenciaViewSet, basename='api_inasistencia')
 
 urlpatterns = [
     path('alumnos/', AlumnosListView.as_view(), name='alumnos_list'),
@@ -29,4 +43,5 @@ urlpatterns = [
     path('clase/certificados-simulacro/<int:clase_id>/', 
          GenerarCertificadosSimulacroView.as_view(), 
          name='generar_certificados_simulacro'),
-    path('alumno/<int:alumno_pk>/clase/<int:clase_pk>/registrar-inasistencia/', registrar_o_editar_inasistencia, name='registrar_inasistencia'),]
+    path('alumno/<int:alumno_pk>/clase/<int:clase_pk>/registrar-inasistencia/', registrar_o_editar_inasistencia, name='registrar_inasistencia'),
+] + router.urls

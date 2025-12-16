@@ -16,22 +16,26 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
-from django.conf.urls.static import static
 from django.views.generic import RedirectView
-from django.conf import settings
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
 urlpatterns = [
-    path('', RedirectView.as_view(url='/academico/alumnos/', permanent=True)),
+    # Redirección raíz a documentación API
+    path('', RedirectView.as_view(url='/api/docs/', permanent=False)),
+    
+    # Admin de Django
     path('admin/', admin.site.urls),
-    path('cartera/', include('cartera.urls')),
-    path('usuarios/', include('usuarios.urls')),
-    path('academico/', include('academico.urls')),
-    path('ubicaciones/', include('ubicaciones.urls')),
-    # API Documentation
+    
+    # Autenticación DRF (para browsable API)
+    path('api-auth/', include('rest_framework.urls')),
+    
+    # API REST - Todas las rutas bajo /api/
+    path('api/', include('academico.urls')),      # /api/alumnos/, /api/grupos/, etc.
+    path('api/', include('cartera.urls')),        # /api/deudas/, /api/cuotas/, etc.
+    path('api/', include('usuarios.urls')),       # /api/usuarios/, /api/token/
+    
+    # Documentación API
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
 ]
-
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

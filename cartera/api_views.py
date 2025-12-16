@@ -3,10 +3,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
 from django.db.models import Sum, Q
-from .models import Deuda, Cuota, AcuerdoPago, Egreso, MetaRecaudo
+from .models import Deuda, Cuota, AcuerdoPago, Egreso
 from .serializers import (
     DeudaSerializer, CuotaSerializer, GenerarCuotasSerializer,
-    AcuerdoPagoSerializer, EgresoSerializer, MetaRecaudoSerializer
+    AcuerdoPagoSerializer, EgresoSerializer, DeudaUpdateSerializer
 )
 from .utils import generar_fechas_pago, calcular_fecha_inicio_inteligente
 from academico.models import Alumno
@@ -34,8 +34,8 @@ class DeudaViewSet(viewsets.ModelViewSet):
             monto_inicial = data['monto_cuota_inicial']
             fecha_pago_inicial = data['fecha_pago_inicial']
             metodo_pago_inicial = data['metodo_pago_inicial']
-            frecuencia = data['frecuencia']
             alumno = deuda.alumno
+            frecuencia = alumno.frecuencia_pago  # Ahora viene del alumno
 
             # 3. Crear cuota inicial pagada
             Cuota.objects.create(
@@ -98,6 +98,104 @@ class DeudaViewSet(viewsets.ModelViewSet):
             serializer = self.get_serializer(deudas, many=True)
             return Response(serializer.data)
         return Response({'error': 'Debe proporcionar alumno_id'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['patch'], serializer_class=DeudaUpdateSerializer)
+    def update_deuda(self, request, pk=None):
+        """Actualizar deuda con descuentos o ampliaciones"""
+        
+        deuda = self.get_object()
+        serializer = DeudaUpdateSerializer(data=request.data)
+        
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        
+        old_valor = deuda.valor_total
+        new_valor = serializer.validated_data['valor_total']
+        tipo_operacion = serializer.validated_data['tipo_operacion']
+        
+        # Actualizar valor total
+        deuda.valor_total = new_valor
+        deuda.save()
+        
+        if tipo_operacion == 'descuento' and new_valor < old_valor:
+            diff = old_valor - new_valor
+            self._aplicar_descuento(deuda, diff)
+            mensaje = f'Descuento de ${diff} aplicado exitosamente'
+            
+        elif tipo_operacion == 'ampliacion' and new_valor > old_valor:
+            diff = new_valor - old_valor
+            nueva_fecha = serializer.validated_data.get('nueva_fecha_culminacion')
+            if not nueva_fecha:
+                return Response(
+                    {'error': 'nueva_fecha_culminacion es requerida para ampliaciones'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            self._aplicar_ampliacion(deuda, diff, nueva_fecha)
+            mensaje = f'Ampliación de ${diff} aplicada exitosamente. Nueva fecha: {nueva_fecha}'
+        else:
+            mensaje = 'Valor actualizado'
+        
+        # Actualizar saldo y estado
+        deuda.actualizar_saldo_y_estado()
+        
+        return Response({
+            'message': mensaje,
+            'deuda': DeudaSerializer(deuda).data
+        })
+    
+    def _aplicar_descuento(self, deuda, diff):
+        """Resta la diferencia de las cuotas emitidas"""
+        cuotas = deuda.cuotas.filter(estado='emitida').order_by('fecha_vencimiento')
+        
+        for cuota in cuotas:
+            if diff <= 0:
+                break
+            
+            if cuota.monto <= diff:
+                diff -= cuota.monto
+                cuota.monto = 0
+                cuota.estado = 'pagada'
+                cuota.save()
+            else:
+                cuota.monto -= diff
+                diff = 0
+                cuota.save()
+    
+    def _aplicar_ampliacion(self, deuda, diff, nueva_fecha_culminacion):
+        """Extiende la fecha y genera nuevas cuotas"""
+        alumno = deuda.alumno
+        frecuencia = alumno.frecuencia_pago
+        
+        # Última cuota existente
+        last_quota = deuda.cuotas.order_by('-fecha_vencimiento').first()
+        
+        if last_quota:
+            fecha_inicio_nuevas = calcular_fecha_inicio_inteligente(
+                last_quota.fecha_vencimiento, 
+                frecuencia
+            )
+        else:
+            fecha_inicio_nuevas = alumno.fecha_culminacion or timezone.now().date()
+        
+        # Actualizar fecha del alumno
+        alumno.fecha_culminacion = nueva_fecha_culminacion
+        alumno.save()
+        
+        # Generar nuevas cuotas
+        cuotas_a_crear = generar_fechas_pago(
+            fecha_inicio_nuevas, 
+            nueva_fecha_culminacion, 
+            frecuencia, 
+            diff
+        )
+        
+        for fecha_vencimiento, monto in cuotas_a_crear:
+            Cuota.objects.create(
+                deuda=deuda,
+                monto=monto,
+                fecha_vencimiento=fecha_vencimiento,
+                estado='emitida'
+            )
 
 
 class CuotaViewSet(viewsets.ModelViewSet):
@@ -188,20 +286,3 @@ class EgresoViewSet(viewsets.ModelViewSet):
                 'total': total
             })
         return Response({'error': 'Debe proporcionar fecha_inicio y fecha_fin'}, status=status.HTTP_400_BAD_REQUEST)
-
-
-class MetaRecaudoViewSet(viewsets.ModelViewSet):
-    queryset = MetaRecaudo.objects.all().order_by('-mes', '-ano')
-    serializer_class = MetaRecaudoSerializer
-    permission_classes = [permissions.IsAuthenticated]
-    
-    @action(detail=False, methods=['get'])
-    def actual(self, request):
-        """Obtener meta del mes actual"""
-        hoy = timezone.now()
-        try:
-            meta = self.queryset.get(mes=hoy.month, ano=hoy.year)
-            serializer = self.get_serializer(meta)
-            return Response(serializer.data)
-        except MetaRecaudo.DoesNotExist:
-            return Response({'message': 'No hay meta definida para el mes actual'}, status=status.HTTP_404_NOT_FOUND)
